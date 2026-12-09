@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>streamguard-mlops // Real-Time Fraud &amp; Drift Control Plane</title>
+  <style>
+    :root {
+      --bg-root: #070709;
+      --bg-panel: #101014;
+      --bg-elevated: #18181f;
+      --bg-input: #0b0b0f;
+      --border: #272733;
+      --border-red: #631620;
+      --crimson: #ef233c;
+      --crimson-dark: #b91c1c;
+      --text-primary: #f5f5f7;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --block: #ef233c;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at top right, rgba(239, 35, 60, 0.1), transparent 44%), var(--bg-root);
+      color: var(--text-primary);
+      font-family: var(--sans);
+      min-height: 100vh;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(7, 7, 9, 0.93);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-red);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { width: 12px; height: 12px; background: var(--crimson); box-shadow: 0 0 12px var(--crimson); border-radius: 2px; }
+    .brand h1 { font-size: 1rem; letter-spacing: 0.08em; text-transform: uppercase; }
+    .brand h1 span { color: var(--crimson); }
+
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+    .pill.HEALTHY { border-color: rgba(34, 197, 94, 0.4); color: #86efac; background: rgba(34, 197, 94, 0.12); }
+    .pill.WARNING { border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.14); }
+    .pill.DRIFT_ALERT { border-color: rgba(239, 35, 60, 0.55); color: #fca5a5; background: rgba(239, 35, 60, 0.18); }
+
+    button {
+      cursor: pointer;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 7px 12px;
+      font-weight: 600;
+    }
+    button:hover { border-color: var(--crimson); }
+    button.primary { background: var(--crimson); border-color: var(--crimson); color: #fff; text-transform: uppercase; }
+    button.primary:hover { background: var(--crimson-dark); }
+    button.warn-btn { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+
+    .container { max-width: 1440px; margin: 0 auto; padding: 20px 24px 44px; display: flex; flex-direction: column; gap: 20px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .kpi-card { background: var(--bg-panel); border: 1px solid var(--border); border-top: 2px solid var(--crimson); border-radius: 8px; padding: 16px; }
+    .kpi-card.ok { border-top-color: var(--ok); }
+    .kpi-card.warn { border-top-color: var(--warn); }
+    .kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 6px; }
+    .kpi-value { font-family: var(--mono); font-size: 1.65rem; font-weight: 700; }
+    .kpi-sub { font-family: var(--mono); font-size: 0.73rem; color: var(--text-secondary); margin-top: 4px; }
+
+    .main-grid { display: grid; grid-template-columns: minmax(340px, 460px) 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 1024px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .panel { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--bg-elevated); border-bottom: 1px solid var(--border); }
+    .panel-title { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+    .panel-title::before { content: ""; width: 6px; height: 6px; background: var(--crimson); border-radius: 1px; }
+    .panel-body { padding: 16px; }
+
+    .meter-row { margin-bottom: 12px; }
+    .meter-top { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 0.74rem; margin-bottom: 4px; }
+    .meter-track { height: 9px; background: #1d1d26; border-radius: 4px; overflow: hidden; }
+    .meter-fill { height: 100%; border-radius: 4px; transition: width 0.25s ease; }
+    .meter-fill.HEALTHY { background: var(--ok); }
+    .meter-fill.WARNING { background: var(--warn); }
+    .meter-fill.DRIFT_ALERT { background: var(--crimson); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+    }
+    .badge-APPROVE, .badge-HEALTHY { color: #86efac; background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge-REVIEW, .badge-WARNING { color: #fcd34d; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .badge-BLOCK, .badge-DRIFT_ALERT { color: #fca5a5; background: rgba(239, 35, 60, 0.18); border: 1px solid rgba(239, 35, 60, 0.45); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
+    th { text-align: left; padding: 9px 10px; font-family: var(--mono); font-size: 0.69rem; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--bg-input); }
+    td { padding: 9px 10px; border-bottom: 1px solid rgba(39, 39, 51, 0.7); font-family: var(--mono); vertical-align: top; }
+    .empty { text-align: center; padding: 20px; font-family: var(--mono); color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <h1>streamguard-mlops <span>// fraud &amp; drift monitor</span></h1>
+    </div>
+    <div class="controls">
+      <span id="ws-pill" class="pill">WS: CONNECTING</span>
+      <span id="drift-pill" class="pill HEALTHY">DRIFT: HEALTHY</span>
+      <button id="sim-normal-btn" type="button">Simulate Batch (50)</button>
+      <button id="sim-drift-btn" class="primary" type="button">Inject Drift (80)</button>
+      <button id="reset-drift-btn" class="warn-btn" type="button">Reset Window</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid">
+      <div class="kpi-card ok">
+        <div class="kpi-label">PR-AUC / ROC-AUC</div>
+        <div id="kpi-auc" class="kpi-value">--</div>
+        <div id="kpi-inf" class="kpi-sub">Inference: -- ms</div>
+      </div>
+      <div class="kpi-card ok">
+        <div class="kpi-label">Business Cost Saved</div>
+        <div id="kpi-savings" class="kpi-value">$--</div>
+        <div id="kpi-thresh" class="kpi-sub">Opt t* vs Naive 0.50</div>
+      </div>
+      <div class="kpi-card warn">
+        <div class="kpi-label">Rolling Drift (Max PSI)</div>
+        <div id="kpi-psi" class="kpi-value">0.000</div>
+        <div id="kpi-ks" class="kpi-sub">Min KS p-val: 1.000 · n=0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Live Transactions Scored</div>
+        <div id="kpi-counts" class="kpi-value">0</div>
+        <div id="kpi-alerts" class="kpi-sub">BLOCK: 0 · REVIEW: 0</div>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Live PSI &amp; KS Drift Meters</div>
+          <span id="window-pill" class="pill">0 / 250</span>
+        </div>
+        <div class="panel-body" id="drift-meters">
+          <div class="empty">Waiting for live stream snapshot...</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Live WebSocket Transaction Feed</div>
+          <span class="pill">WS /ws/stream</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Tx ID</th>
+                <th>Amount</th>
+                <th>Vel/1h</th>
+                <th>Risk Prob</th>
+                <th>Decision</th>
+                <th>Latency</th>
+                <th>Top Risk Driver</th>
+              </tr>
+            </thead>
+            <tbody id="feed-tbody">
+              <tr><td colspan="7" class="empty">Click "Simulate Batch" or "Inject Drift" to stream scored transactions.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const feedRows = [];
+    let ws = null;
+
+    function esc(v) {
+      return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderMetrics(m) {
+      document.getElementById("kpi-auc").textContent = `${m.pr_auc.toFixed(3)} / ${m.roc_auc.toFixed(3)}`;
+      document.getElementById("kpi-inf").textContent = `Avg Inference: ${m.avg_inference_latency_ms.toFixed(3)} ms · Fraud rate ${(m.observed_fraud_rate * 100).toFixed(2)}%`;
+      document.getElementById("kpi-savings").textContent = `$${m.cost_saved_usd.toFixed(0)} (${m.cost_reduction_pct.toFixed(1)}%)`;
+      document.getElementById("kpi-thresh").textContent = `Opt t*=${m.block_threshold.toFixed(2)} ($${m.optimal_threshold_metrics.expected_cost_usd}) vs 0.50 ($${m.default_threshold_metrics.expected_cost_usd})`;
+    }
+
+    function renderDrift(d) {
+      const pill = document.getElementById("drift-pill");
+      pill.className = `pill ${d.overall_status}`;
+      pill.textContent = `DRIFT: ${d.overall_status}`;
+      document.getElementById("kpi-psi").textContent = d.max_psi.toFixed(3);
+      document.getElementById("kpi-ks").textContent = `Min KS p-val: ${d.min_ks_pvalue.toFixed(4)} · n=${d.samples_observed}`;
+      document.getElementById("window-pill").textContent = `${d.samples_observed} / ${d.window_size}`;
+
+      const box = document.getElementById("drift-meters");
+      box.innerHTML = (d.features || [])
+        .map((f) => {
+          const pct = Math.min(100, (f.psi / 0.35) * 100);
+          return `
+            <div class="meter-row">
+              <div class="meter-top">
+                <span>${esc(f.feature)}</span>
+                <span>PSI ${f.psi.toFixed(3)} · KS p=${f.ks_pvalue.toFixed(3)} <span class="badge badge-${esc(f.status)}">${esc(f.status)}</span></span>
+              </div>
+              <div class="meter-track"><div class="meter-fill ${esc(f.status)}" style="width:${pct}%"></div></div>
+            </div>`;
+        })
+        .join("");
+    }
+
+    function renderCounts(c) {
+      document.getElementById("kpi-counts").textContent = c.total_scored;
+      document.getElementById("kpi-alerts").textContent = `BLOCK: ${c.blocked} · REVIEW: ${c.review} · APPROVE: ${c.approved}`;
+    }
+
+    function pushFeed(tx, pred) {
+      feedRows.unshift({ tx, pred });
+      if (feedRows.length > 25) feedRows.pop();
+      const tbody = document.getElementById("feed-tbody");
+      tbody.innerHTML = feedRows
+        .map(({ tx: t, pred: p }) => {
+          const top = (p.top_risk_factors && p.top_risk_factors[0])
+            ? `${p.top_risk_factors[0].feature}=${p.top_risk_factors[0].value}`
+            : "-";
+          return `
+            <tr>
+              <td>${esc(t.transaction_id)}</td>
+              <td>$${Number(t.amount).toFixed(2)}</td>
+              <td>${t.velocity_1h}</td>
+              <td>${(p.fraud_probability * 100).toFixed(1)}%</td>
+              <td><span class="badge badge-${esc(p.decision)}">${esc(p.decision)}</span></td>
+              <td>${Number(p.latency_ms).toFixed(3)} ms</td>
+              <td>${esc(top)}</td>
+            </tr>`;
+        })
+        .join("");
+    }
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/stream`);
+      ws.onopen = () => {
+        const p = document.getElementById("ws-pill");
+        p.className = "pill HEALTHY";
+        p.textContent = "WS: LIVE";
+      };
+      ws.onclose = () => {
+        const p = document.getElementById("ws-pill");
+        p.className = "pill WARNING";
+        p.textContent = "WS: RECONNECTING";
+        setTimeout(connectWs, 2500);
+      };
+      ws.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === "snapshot") {
+          renderMetrics(msg.metrics);
+          renderDrift(msg.drift);
+          renderCounts(msg.counts);
+        } else if (msg.type === "transaction") {
+          pushFeed(msg.transaction, msg.prediction);
+        } else if (msg.type === "drift_update") {
+          renderDrift(msg.drift);
+          renderCounts(msg.counts);
+        }
+      };
+    }
+
+    async function postSimulate(count, injectDrift, resetWindow) {
+      const res = await fetch("/api/stream/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count, inject_drift: injectDrift, reset_drift_window: resetWindow }),
+      });
+      const data = await res.json();
+      renderDrift(data.drift);
+    }
+
+    document.getElementById("sim-normal-btn").addEventListener("click", () => postSimulate(50, false, false));
+    document.getElementById("sim-drift-btn").addEventListener("click", () => postSimulate(80, true, false));
+    document.getElementById("reset-drift-btn").addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ action: "reset_drift" }));
+      }
+    });
+
+    connectWs();
+  </script>
+</body>
+</html>
